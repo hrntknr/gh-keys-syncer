@@ -18,14 +18,13 @@ chmod 600 "$AK"
 KEYS="$(curl -fsSL "https://github.com/${GH_USER}.keys")"
 
 if grep -q '^# begin gh-keys-syncer' "$AK"; then
-  awk -v keys="$KEYS" '
-    BEGIN {
-      n = split(keys, arr, "\n")
-      inside = 0
-    }
+  KEYS_FILE="$(mktemp)"
+  printf '%s\n' "$KEYS" > "$KEYS_FILE"
+  awk -v keyfile="$KEYS_FILE" '
+    BEGIN { inside = 0 }
     /^# begin gh-keys-syncer/ {
       print
-      for (i = 1; i <= n; i++) if (arr[i] != "") print arr[i]
+      while ((getline line < keyfile) > 0) print line
       inside = 1
       next
     }
@@ -36,6 +35,7 @@ if grep -q '^# begin gh-keys-syncer' "$AK"; then
     }
     !inside { print }
   ' "$AK" > "$AK.tmp" && mv "$AK.tmp" "$AK"
+  rm -f "$KEYS_FILE"
 else
   {
     cat "$AK"
