@@ -26,17 +26,98 @@ mkdir -p "$HOME/.ssh"
 touch "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 
-TMP_CRON="$(mktemp)"
-crontab -l 2>/dev/null | sed '/gh-keys-syncer/d' > "$TMP_CRON" || true
+remove_cron() {
+  command -v crontab >/dev/null 2>&1 || return 0
+  local tmp
+  tmp="$(mktemp)"
+  crontab -l 2>/dev/null | sed '/gh-keys-syncer/d' > "$tmp" || true
+  crontab "$tmp"
+  rm -f "$tmp"
+}
 
-if [ -n "$GITHUB_USER" ]; then
-  echo "${CRON_SCHEDULE} GITHUB_USER=${GITHUB_USER} \"$SYNC_SCRIPT\" # gh-keys-syncer" >> "$TMP_CRON"
-else
-  echo "${CRON_SCHEDULE} \"$SYNC_SCRIPT\" # gh-keys-syncer" >> "$TMP_CRON"
-fi
+install_cron() {
+  local tmp
+  tmp="$(mktemp)"
+  crontab -l 2>/dev/null | sed '/gh-keys-syncer/d' > "$tmp" || true
+  if [ -n "$GITHUB_USER" ]; then
+    echo "${CRON_SCHEDULE} GITHUB_USER=${GITHUB_USER} \"$SYNC_SCRIPT\" # gh-keys-syncer" >> "$tmp"
+  else
+    echo "${CRON_SCHEDULE} \"$SYNC_SCRIPT\" # gh-keys-syncer" >> "$tmp"
+  fi
+  crontab "$tmp"
+  rm -f "$tmp"
+}
 
-crontab "$TMP_CRON"
-rm -f "$TMP_CRON"
+install_launchd() {
+  local plist="$HOME/Library/LaunchAgents/gh-keys-syncer.plist"
+  mkdir -p "$HOME/Library/LaunchAgents"
+  {
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    echo '<plist version="1.0">'
+    echo '<dict>'
+    echo '  <key>Label</key><string>gh-keys-syncer</string>'
+    echo '  <key>ProgramArguments</key>'
+    echo "  <array><string>$SYNC_SCRIPT</string></array>"
+    if [ -n "$GITHUB_USER" ]; then
+      echo '  <key>EnvironmentVariables</key>'
+      echo "  <dict><key>GITHUB_USER</key><string>$GITHUB_USER</string></dict>"
+    fi
+    echo '  <key>StartCalendarInterval</key>'
+    echo '  <dict><key>Minute</key><integer>0</integer></dict>'
+    echo '</dict>'
+    echo '</plist>'
+  } > "$plist"
+  launchctl bootout "gui/$(id -u)/gh-keys-syncer" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+}
+
+install_systemd() {
+  local unit_dir="$HOME/.config/systemd/user"
+  mkdir -p "$unit_dir"
+  {
+    echo '[Unit]'
+    echo 'Description=Sync authorized_keys from GitHub'
+    echo ''
+    echo '[Service]'
+    echo 'Type=oneshot'
+    if [ -n "$GITHUB_USER" ]; then
+      echo "Environment=GITHUB_USER=$GITHUB_USER"
+    fi
+    echo "ExecStart=$SYNC_SCRIPT"
+  } > "$unit_dir/gh-keys-syncer.service"
+  cat > "$unit_dir/gh-keys-syncer.timer" <<'EOF'
+[Unit]
+Description=Hourly GitHub keys sync
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable --now gh-keys-syncer.timer
+}
+
+case "$(uname -s)" in
+  Darwin)
+    install_launchd
+    remove_cron
+    ;;
+  Linux)
+    if [ -n "${XDG_RUNTIME_DIR:-}" ] && command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+      install_systemd
+      remove_cron
+    else
+      install_cron
+    fi
+    ;;
+  *)
+    install_cron
+    ;;
+esac
 
 if [ -n "$GITHUB_USER" ]; then
   echo "[*] Running initial sync for ${GITHUB_USER}..."

@@ -1,3 +1,15 @@
+# gh-keys-syncer
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hrntknr/gh-keys-syncer/main/setup.sh | GITHUB_USER=hrntknr bash
 ```
+
+Fetches the GitHub user's public keys (`https://github.com/<user>.keys`) and keeps
+them in the `# begin gh-keys-syncer` / `# end gh-keys-syncer` block of
+`~/.ssh/authorized_keys`. Keys outside the block are left untouched.
+
+The sync runs hourly on the OS-native scheduler:
+
+- macOS: launchd agent `gh-keys-syncer` (`~/Library/LaunchAgents/gh-keys-syncer.plist`)
+- Linux: systemd user timer `gh-keys-syncer.timer` (requires a systemd user session)
+- Fallback: cron entry tagged `# gh-keys-syncer`
