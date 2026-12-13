@@ -13,3 +13,10 @@ The sync runs hourly on the OS-native scheduler:
 - macOS: launchd agent `gh-keys-syncer` (`~/Library/LaunchAgents/gh-keys-syncer.plist`)
 - Linux: systemd user timer `gh-keys-syncer.timer` (requires a systemd user session)
 - Fallback: cron entry tagged `# gh-keys-syncer`
+
+On Linux, the systemd user timer only runs while a user session exists. To keep
+the sync running after a reboot without anyone logging in, enable lingering:
+
+```sh
+sudo loginctl enable-linger <user>
+```
