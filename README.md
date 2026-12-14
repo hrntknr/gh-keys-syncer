@@ -14,6 +14,12 @@ The sync runs hourly on the OS-native scheduler:
 - Linux: systemd user timer `gh-keys-syncer.timer` (requires a systemd user session)
 - Fallback: cron entry tagged `# gh-keys-syncer`
 
+To run a sync right away instead of waiting for the next hourly run:
+
+- macOS: `launchctl kickstart gui/$(id -u)/gh-keys-syncer`
+- Linux: `systemctl --user start gh-keys-syncer.service`
+- Anywhere: `~/.local/share/gh-keys-syncer/syncer.sh` (pass `GITHUB_USER` if it was set at install time)
+
 On Linux, the systemd user timer only runs while a user session exists. To keep
 the sync running after a reboot without anyone logging in, enable lingering:
 
